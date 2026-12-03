@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { classifyVar, loadRules, secretKindOfValue } from "../src/rules.mjs";
-import { gitignoreIgnoresEnv, isEnvFile } from "../src/checks/branch.mjs";
+import { classifyVar, loadRules, secretKindOfValue, templateSecretKind } from "../src/rules.mjs";
+import { gitignoreIgnoresEnv, isEnvFile, isEnvTemplate } from "../src/checks/branch.mjs";
 import { runAgent } from "../src/agent.mjs";
 import { fakeAnthropicKey, fakeOpenAiKey, fakeServiceRoleJwt, makeFixture } from "./make-fixture.mjs";
 import { branchFilter, run } from "../src/util.mjs";
@@ -32,9 +32,42 @@ test("recognises secret-shaped values without returning them", () => {
   assert.equal(secretKindOfValue("sb_publishable_abc", rules), null);
 });
 
+test("finds real secrets in env templates, not placeholders", () => {
+  const sev = (name, value) => templateSecretKind(name, value, rules)?.severity ?? null;
+  // known key formats: critical
+  assert.equal(sev("OPENAI_API_KEY", fakeOpenAiKey()), "critical");
+  assert.equal(sev("ANTHROPIC_API_KEY", `"${fakeAnthropicKey()}"`), "critical");
+  assert.equal(sev("SUPABASE_KEY", fakeServiceRoleJwt()), "critical");
+  assert.equal(sev("DATABASE_URL", "postgres://admin:Xk29fLq8w@prod-db.postgres.database.azure.com:5432/app"), "critical");
+  // random-looking value under a secret name: high, to be checked by a person
+  assert.equal(sev("SNOWFLAKE_PASSWORD", "Gh7kQ2mZp9Lw4Rt8vB"), "high");
+  assert.equal(sev("AZURE_CLIENT_SECRET", "aB3~xY8.Qw7-Rt5_Kp2zL9mN0vC4"), "high");
+  // placeholders and public values: nothing
+  for (const [n, v] of [
+    ["OPENAI_API_KEY", ""],
+    ["OPENAI_API_KEY", "sk-..."],
+    ["OPENAI_API_KEY", "sk-your-openai-key-here"],
+    ["ANTHROPIC_API_KEY", "<your-key>"],
+    ["SNOWFLAKE_PASSWORD", "changeme"],
+    ["SNOWFLAKE_PASSWORD", "xxxxxxxxxxxxxxxx"],
+    ["AZURE_CLIENT_SECRET", "${AZURE_CLIENT_SECRET}"],
+    ["DATABASE_URL", "postgres://user:password@localhost:5432/app"],
+    ["DATABASE_URL", "postgres://prod-db.example.net/app"],
+    ["SUPABASE_PUBLISHABLE_KEY", "sb_publishable_Ab12Cd34Ef56Gh78Ij90"],
+    ["AZURE_CLIENT_ID", "3f2b8c1e-9d4a-4b7e-8c2f-1a6d5e9b0c7f"],
+    ["SNOWFLAKE_PRIVATE_KEY_PATH", "./keys/rsa_key_2026.p8"],
+    ["API_KEY_HEADER", "X-Api-Key-Version-2026"],
+    ["LOG_LEVEL", "debug1234567890abcdef"],
+  ])
+    assert.equal(sev(n, v), null, `${n}=${v}`);
+});
+
 test("matches .env files and .gitignore rules", () => {
   assert.ok(isEnvFile(".env") && isEnvFile("apps/web/.env.local") && isEnvFile(".env.production"));
   assert.ok(!isEnvFile(".env.example") && !isEnvFile("src/env.ts") && !isEnvFile(".envrc.md"));
+  for (const t of [".env.example.app-service", ".env.example.container-apps", "apps/web/.env.local.sample", ".env.Example", ".env.template"])
+    assert.ok(!isEnvFile(t) && isEnvTemplate(t), t);
+  assert.ok(isEnvFile(".env.distribution") && !isEnvTemplate(".env.distribution") && !isEnvTemplate("examples/.env"));
   assert.ok(gitignoreIgnoresEnv(".env*\n!.env.example\n"));
   assert.ok(gitignoreIgnoresEnv("/.env\n.env.*\n"));
   assert.ok(!gitignoreIgnoresEnv("node_modules\n.env*.local\n"));
@@ -79,6 +112,9 @@ test("end to end on a fixture repo with planted issues (dev/ branches only)", as
 
     // .env and .gitignore checks
     assert.deepEqual(Object.keys(byKey["env-file|.env"].branches), ["dev/ai"]);
+    assert.ok(!byKey["env-file|.env.example.app-service"], "templates are not committed .env files");
+    assert.equal(byKey["env-template-secret|.env.example.app-service|ANTHROPIC_API_KEY"].severity, "critical");
+    assert.ok(!open.some((f) => f.check === "env-template-secret" && !f.fp.endsWith("|ANTHROPIC_API_KEY")), "placeholders are not reported");
     assert.ok(byKey["env-history|.env.production"], "main's history is reachable from the dev/ branches");
     assert.deepEqual(Object.keys(byKey["gitignore-env"].branches), ["dev/ai"]);
     assert.deepEqual(Object.keys(byKey["next-config-env|next.config.js"].branches), ["dev/ai"]);

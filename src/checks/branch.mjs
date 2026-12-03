@@ -1,7 +1,7 @@
 // Checks that run on the tip commit of one branch. They read the repository through git
 // (git grep / cat-file on a commit), never through a checkout, and never run the repo's code.
 import { git } from "../util.mjs";
-import { classifyVar, secretKindOfValue } from "../rules.mjs";
+import { classifyVar, secretKindOfValue, templateSecretKind } from "../rules.mjs";
 import { runEndpointChecks } from "./endpoints.mjs";
 
 const NEXT_PUBLIC_RE = "NEXT_PUBLIC_[A-Za-z0-9_]+";
@@ -21,9 +21,13 @@ const GREP_EXCLUDES = [
   "**/yarn.lock",
 ].map((g) => `:(exclude,glob)${g}`);
 
-// .env, .env.local, apps/web/.env.production... but not the documented templates.
+// .env, .env.local, apps/web/.env.production... but not the documented templates. A template has
+// example/sample/template/dist/defaults anywhere in its name after .env: .env.example,
+// .env.example.app-service, .env.local.sample. Templates are not reported as committed .env files,
+// but their values are still checked for real secrets (check 2b).
 export const ENV_FILE_RE = /(^|\/)\.env(\.[^/]+)?$/;
-const ENV_TEMPLATE_RE = /\.(example|sample|template|dist|defaults)$/;
+const ENV_TEMPLATE_RE = /(^|\/)\.env(\.[^/]+)*\.(example|sample|template|dist|defaults)(\.[^/]+)*$/i;
+export const isEnvTemplate = (path) => ENV_FILE_RE.test(path) && ENV_TEMPLATE_RE.test(path);
 export const isEnvFile = (path) => ENV_FILE_RE.test(path) && !ENV_TEMPLATE_RE.test(path);
 
 export function listFiles(dir, sha) {
@@ -127,6 +131,29 @@ export function runBranchChecks(dir, sha, rules, hooks = {}) {
           "store the new one in a server-only variable (no NEXT_PUBLIC_ prefix), and use it only from server code.",
       });
     }
+  }
+
+  // 2b. Templates (.env.example...): not an alert by themselves, but every value is checked, because
+  // a real key pasted into a template is just as public. Only the name and the kind are reported.
+  for (const path of files.filter(isEnvTemplate)) {
+    const lines = (readBlob(dir, sha, path) ?? "").split(/\r?\n/);
+    lines.forEach((line, i) => {
+      const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]\s*(.*)$/);
+      if (!m) return;
+      const hit = templateSecretKind(m[1], m[2], rules);
+      if (!hit) return;
+      items.push({
+        fp: `env-template-secret|${path}|${m[1]}`,
+        check: "env-template-secret",
+        severity: hit.severity,
+        location: `${path}:${i + 1}`,
+        title: `${m[1]} in the template ${path} looks like a real secret (${hit.reason})`,
+        advice:
+          "Template files are committed on purpose, so this value is in every clone and in the history. If it is a real key, " +
+          "revoke and replace it first, then replace the value with an empty one or a placeholder such as <your-key>. " +
+          "If it is only a placeholder, make it obviously fake (empty, <...> or ...) so it is not reported again.",
+      });
+    });
   }
 
   // 3. Root .gitignore must exclude .env files

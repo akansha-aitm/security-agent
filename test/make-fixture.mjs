@@ -67,6 +67,8 @@ export function makeFixture(target = mkdtempSync(join(tmpdir(), "secagent-fixtur
     "const key = process.env.NEXT_PUBLIC_OPENAI_API_KEY;\nconst ph = process.env.NEXT_PUBLIC_POSTHOG_KEY;\nexport { key, ph };\n",
   );
   write(".env", `NEXT_PUBLIC_OPENAI_API_KEY=${fakeOpenAiKey()}\nNEXT_PUBLIC_SUPABASE_KEY=${fakeServiceRoleJwt()}\n`);
+  // a template (not reported as a committed .env file) with one real-looking key and placeholders
+  write(".env.example.app-service", `ANTHROPIC_API_KEY=${fakeAnthropicKey()}\nOPENAI_API_KEY=sk-...\nSNOWFLAKE_PASSWORD=<your-password>\n`);
   commit("ai feature");
 
   // dev/clean: everything done right

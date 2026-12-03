@@ -13,7 +13,8 @@ in an email, a log or its saved state. Rules come from the `ai-to-market-securit
 |---|---|---|
 | `NEXT_PUBLIC_*` variables against [`config/public-env-allowlist.json`](config/public-env-allowlist.json) | every `dev/` branch | critical / high by name pattern, low if deprecated, "to be validated" if unknown |
 | `NEXT_PUBLIC_*` values in committed `.env` files that look like secrets (`sk-`, `sb_secret_`, service_role JWT...) | every `dev/` branch | critical |
-| `.env` files committed | every `dev/` branch | critical |
+| `.env` files committed (templates excluded: `example`, `sample`, `template`, `dist` or `defaults` anywhere in the name, e.g. `.env.example.app-service`) | every `dev/` branch | critical |
+| Values in env templates that look like real secrets: known key formats (`sk-`, `sk-ant-`, service_role JWT, private key, database URL with a password to a non-local host...), or a random-looking value under a secret name (`*_PASSWORD`, `*_SECRET`...). Placeholders (`<your-key>`, `sk-...`, `changeme`, empty) are ignored | every `dev/` branch | critical for a known format, high otherwise |
 | `.env` files deleted but still in history | history of the `dev/` branches | critical |
 | Root `.gitignore` does not exclude `.env*` | every `dev/` branch | high |
 | `next.config` `env` key (copies values into the browser) | every `dev/` branch | high |
