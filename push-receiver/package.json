@@ -1,0 +1,9 @@
+{
+  "name": "security-agent-push-receiver",
+  "private": true,
+  "type": "module",
+  "description": "Turns GitHub push webhooks into security agent scan runs. No dependencies.",
+  "engines": {
+    "node": "24.x"
+  }
+}
