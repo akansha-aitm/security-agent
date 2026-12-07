@@ -86,7 +86,7 @@ critical first, with links to the commit, to the changes since the last scan and
 
 | Run | Schedule | Emails |
 |---|---|---|
-| scan | manual | every **new** finding (all severities), in one email; scans only branches changed since the last run |
+| scan | manual, or on every push once [scan on push](docs/PUSH-TRIGGER.md) is set up | every **new** finding (all severities), in one email; scans only branches changed since the last run |
 | full | nightly (02:00 UTC) | every **new** finding (all severities), in one email; rescans every `dev/` branch (picks up rule and allowlist changes); nothing when there is nothing new |
 | digest | Monday 07:00 UTC | every open finding, plus what was fixed |
 | inventory | manual | none: lists every `NEXT_PUBLIC_` name and every API endpoint with its kind and access (job summary, `out/*.csv` locally), to build the allowlists |
@@ -150,7 +150,8 @@ are scanned too, so `git fetch --all` first).
    | `REPOS` | variable | optional: comma-separated repos to limit the scan (pilot) |
    | `EXCLUDE_REPOS` | variable | optional: repos never to scan |
    | `SCAN_GITHUB_OWNER` | variable | optional: organisation or account to scan, defaults to the owner of the agent's repo |
-   | `ENABLE_SCHEDULE` | variable | `true` turns on the nightly and weekly runs (otherwise manual runs only) |
+   | `ENABLE_SCHEDULE` | **repository** variable | `true` turns on the nightly and weekly runs (otherwise manual runs only). Must be a repository variable: the job's `if:` cannot see environment variables |
+   | `ENABLE_PUSH_SCAN` | **repository** variable | `true` lets the push receiver start scan runs ([docs/PUSH-TRIGGER.md](docs/PUSH-TRIGGER.md)) |
 
 5. **Roll out in steps.**
    1. Run *inventory* by hand (Actions > security-scan > Run workflow), review the `NEXT_PUBLIC_` list and the
@@ -186,9 +187,8 @@ they are visible to anyone with access to this repository.
 
 - Only the root `.gitignore` is checked (monorepos with per-app `.gitignore` may get a false alert).
 - `NEXT_PUBLIC_` values are only checked when committed; values stored in Vercel are not checked.
-- Nightly polling of the GitHub API: a new issue is found the next night, not at push time; the "changes"
-  link covers everything pushed since the last scan. Scanning on
-  every push is planned for later (GitHub App webhook, so no file is needed in each repo).
+- Without [scan on push](docs/PUSH-TRIGGER.md), a new issue is found the next night; the "changes"
+  link covers everything pushed since the last scan. With it, a burst of pushes may be grouped into one run.
 - Endpoint checks are text heuristics: custom login helpers, wrappers or URLs built at runtime need
   `config/endpoints.json` entries. Whether a container is itself reachable from the internet is not checked
   (cloud setting, outside the repo). Object ownership ("is this the user's own record?") is not checked.

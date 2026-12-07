@@ -11,6 +11,11 @@ on:
         type: choice
         default: scan
         options: [scan, full, digest, inventory]
+  # Scan on push: the push receiver (push-receiver/) gets the GitHub App's push webhook and sends this event.
+  # It carries no repo name on purpose: a scan run checks every branch changed since the last run, so
+  # runs dropped by the concurrency queue during a burst of pushes lose nothing.
+  repository_dispatch:
+    types: [scan-on-push]
 
 # GITHUB_TOKEN only needs to read this repository. No pull_request trigger on purpose:
 # no branch or fork can run this job and reach the scanning token.
@@ -24,9 +29,12 @@ concurrency:
 jobs:
   scan:
     # Scheduled runs only once ENABLE_SCHEDULE=true, so testing is manual (and free plans keep their minutes).
+    # Push runs only once ENABLE_PUSH_SCAN=true (repository_dispatch always runs on the default branch).
     if: >-
       github.ref == 'refs/heads/main'
-      && (github.event_name == 'workflow_dispatch' || vars.ENABLE_SCHEDULE == 'true')
+      && (github.event_name == 'workflow_dispatch'
+        || (github.event_name == 'repository_dispatch' && vars.ENABLE_PUSH_SCAN == 'true')
+        || (github.event_name == 'schedule' && vars.ENABLE_SCHEDULE == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     # Secrets live in this environment, restricted to the main branch (Settings > Environments).
